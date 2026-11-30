@@ -59,7 +59,7 @@ O repositório completo também mantém os projetos Electron e Android. `npm run
 
 A estação não reproduz localmente sua própria captura. A escuta de conferência fica no computador Diretor, com fones. A transmissão não deve capturar a conversa do intercom. Se os entrevistadores ouvirem a própria voz atrasada, configure uma mixagem de retorno sem essa voz (mix-minus); o PWO ainda não faz essa subtração automaticamente.
 
-Vídeo opcional: inicie a Câmera Virtual do OBS com saída Programa; na estação, busque câmeras, escolha OBS Virtual Camera e inicie vídeo. O Diretor seleciona separadamente quem recebe a imagem. O envio usa 640 × 360 a 15 fps para reduzir o consumo de rede.
+Vídeo opcional: inicie a Câmera Virtual do OBS ou Streamlabs com saída Programa; na estação, busque câmeras, escolha a câmera virtual e inicie vídeo. O Diretor seleciona separadamente quem recebe a imagem. O envio usa 640 × 360 a 15 fps para reduzir o consumo de rede. No celular/tablet, toque em **Abrir Modo Monitor** para ampliar a imagem; os controles somem após alguns segundos e voltam ao tocar na tela. A página usa tela cheia e bloqueio de tela ligada quando o navegador oferece suporte; no iPad/iPhone, o modo de tela usa a área disponível do navegador se a API de tela cheia não estiver disponível. Mantenha o navegador aberto e em primeiro plano para preservar o vídeo e a voz.
 
 ## Diagnóstico quando a voz chega, mas o programa não
 
@@ -110,3 +110,4 @@ Objetivo: simular a operação por pelo menos uma hora, com os equipamentos e a 
 - Oito testes automatizados e build web passaram. A versão web 1.1.0 foi publicada no Render e o login Estação OBS conectou ao LiveKit. APK 1.1.0 compilado com a mesma assinatura de teste do APK 1.0.1; desktop empacotado em ZIP. Os pacotes ainda precisam ser abertos nos aparelhos de destino. Nenhum ensaio físico com os dois computadores e os celulares foi concluído nesta alteração.
 
 Referências de configuração: [OBS — monitoramento e cabo virtual](https://obsproject.com/kb/video-call-streaming-tutorial/) e [LiveKit — reprodução de áudio](https://docs.livekit.io/reference/client-sdk-js/).
+

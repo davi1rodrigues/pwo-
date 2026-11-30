@@ -26,6 +26,54 @@ function VideoTile({ track }) {
   return <video className="program-video" ref={ref} autoPlay playsInline muted/>;
 }
 
+function Monitor({ track, connected }) {
+  const stageRef = useRef(null), videoRef = useRef(null), wakeLockRef = useRef(null), hideTimerRef = useRef(null);
+  const [open, setOpen] = useState(false), [controlsVisible, setControlsVisible] = useState(true), [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => { const video = videoRef.current; track.attach(video); video.play().catch(() => {}); return () => track.detach(video); }, [track]);
+  useEffect(() => {
+    if (!open) return;
+    let mounted = true;
+    const releaseWakeLock = async () => { try { await wakeLockRef.current?.release(); } catch {} wakeLockRef.current = null; };
+    const requestWakeLock = async () => {
+      if (!mounted || document.visibilityState !== 'visible' || !navigator.wakeLock?.request || (wakeLockRef.current && !wakeLockRef.current.released)) return;
+      try { wakeLockRef.current = await navigator.wakeLock.request('screen'); } catch {}
+    };
+    const updateFullscreen = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', updateFullscreen);
+    document.addEventListener('visibilitychange', requestWakeLock);
+    requestWakeLock();
+    return () => { mounted = false; document.removeEventListener('fullscreenchange', updateFullscreen); document.removeEventListener('visibilitychange', requestWakeLock); releaseWakeLock(); };
+  }, [open]);
+  useEffect(() => () => clearTimeout(hideTimerRef.current), []);
+  function showControls() {
+    setControlsVisible(true); clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = setTimeout(() => setControlsVisible(false), 3200);
+  }
+  async function enterMonitor() {
+    const fullscreenRequest = stageRef.current?.requestFullscreen?.();
+    setOpen(true); setControlsVisible(true); showControls();
+    try { await fullscreenRequest; } catch {}
+    try { await screen.orientation?.lock?.('landscape'); } catch {}
+  }
+  async function closeMonitor() {
+    if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch {} }
+    try { screen.orientation?.unlock?.(); } catch {}
+    setOpen(false);
+  }
+  return <>
+    <VideoTile track={track}/>
+    <div className="monitor-entry"><button className="primary" onClick={enterMonitor}>Abrir Modo Monitor</button><span>Vídeo separado do áudio · use o botão ou gire o aparelho</span></div>
+    <div ref={stageRef} className={`monitor-stage${open ? ' monitor-open' : ''}${fullscreen ? ' monitor-fullscreen' : ''}`} onPointerDown={showControls} aria-hidden={!open}>
+      <video className="monitor-video" ref={videoRef} autoPlay playsInline muted controls={false}/>
+      <div className={`monitor-controls${controlsVisible ? '' : ' controls-hidden'}`}>
+        <span><i className={`dot ${connected ? 'online' : ''}`}/> {connected ? 'Retorno ao vivo' : 'Reconectando…'}</span>
+        <button className="quiet" onClick={async () => { if (!document.fullscreenElement) { try { await stageRef.current?.requestFullscreen?.(); } catch {} } else { try { await document.exitFullscreen(); } catch {} } }}> {fullscreen ? 'Sair da tela cheia' : 'Tela cheia'} </button>
+        <button className="secondary" onClick={closeMonitor}>Fechar monitor</button>
+      </div>
+    </div>
+  </>;
+}
+
 function SignalMeter({ track, label }) {
   const [level, setLevel] = useState(0);
   const [status, setStatus] = useState('Aguardando faixa');
@@ -276,8 +324,8 @@ function App() {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       stream.getTracks().forEach(t => t.stop());
       const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
-      setVideoInputs(devices); setVideoInput(devices.find(d => /obs.*virtual|virtual.*obs/i.test(d.label))?.deviceId || devices[0]?.deviceId || '');
-      if (!devices.length) throw new Error('Inicie a Câmera Virtual no OBS e busque novamente.');
+      setVideoInputs(devices); setVideoInput(devices.find(d => /(?:obs|streamlabs).*virtual|virtual.*(?:obs|streamlabs)/i.test(d.label))?.deviceId || devices[0]?.deviceId || '');
+      if (!devices.length) throw new Error('Inicie a Câmera Virtual no OBS ou Streamlabs e busque novamente.');
     } catch (e) { setError(e.message); }
     finally { setVideoBusy(false); }
   }
@@ -332,8 +380,8 @@ function App() {
     {playbackBlocked && !isStation && <div className="alert">O navegador bloqueou o som. Toque em <b>Ativar áudio</b> para ouvir a equipe e o retorno.</div>}
     <section className="card status-card"><div><p className="eyebrow">SUA CONEXÃO</p><h2><span className={`dot ${connected ? 'online' : ''}`}/>{connectionLabel}</h2><p className="hint">{connection === 'disconnected' ? 'Saia e entre novamente para reconectar.' : isStation ? 'Esta estação apenas envia retorno e não recebe o áudio privado da equipe.' : 'Fones conectados · página aberta · tela ligada'}</p></div><div className="actions"><button className="secondary" disabled={!connected} onClick={activateAudio}>Ativar áudio</button>{!isStation && <button disabled={!canSpeak || actionBusy} className={micOn ? 'danger' : 'primary'} onClick={toggleMic}>{micOn ? 'Desligar microfone' : 'Ligar microfone'}</button>}{isInterviewer && <button className="secondary" disabled={!connected || actionBusy} onClick={() => action('requests', {})}>Solicitar fala</button>}</div></section>
     <div className="grid">
-      {isStation && <section className="card wide"><p className="eyebrow">VÍDEO OPCIONAL</p><h2>Retorno da Câmera Virtual</h2><p className="hint">No OBS, inicie a Câmera Virtual com saída Programa. O áudio é enviado separadamente no cartão abaixo.</p><div className="input-row"><button className="secondary" disabled={videoBusy || !!videoTrack} onClick={loadVideoInputs}>Buscar câmeras</button><label>Câmera<select value={videoInput} onChange={e => setVideoInput(e.target.value)} disabled={videoBusy || !!videoTrack}><option value="">Selecione a câmera</option>{videoInputs.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Câmera ${i + 1}`}</option>)}</select></label><button className={videoTrack ? 'danger' : 'primary'} disabled={!connected || videoBusy || (!videoTrack && !videoInput)} onClick={toggleVideo}>{videoBusy ? 'Aguarde…' : videoTrack ? 'Parar vídeo' : 'Iniciar vídeo'}</button></div>{videoTrack && <VideoTile track={videoTrack}/>}</section>}
-      {!isStation && remoteVideo && <section className="card wide"><p className="eyebrow">PROGRAMA</p><h2>Retorno de vídeo</h2><VideoTile track={remoteVideo}/></section>}
+      {isStation && <section className="card wide"><p className="eyebrow">VÍDEO OPCIONAL</p><h2>Retorno da Câmera Virtual</h2><p className="hint">No OBS ou Streamlabs, inicie a Câmera Virtual com saída Programa. O áudio é enviado separadamente no cartão abaixo.</p><div className="input-row"><button className="secondary" disabled={videoBusy || !!videoTrack} onClick={loadVideoInputs}>Buscar câmeras</button><label>Câmera<select value={videoInput} onChange={e => setVideoInput(e.target.value)} disabled={videoBusy || !!videoTrack}><option value="">Selecione a câmera</option>{videoInputs.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Câmera ${i + 1}`}</option>)}</select></label><button className={videoTrack ? 'danger' : 'primary'} disabled={!connected || videoBusy || (!videoTrack && !videoInput)} onClick={toggleVideo}>{videoBusy ? 'Aguarde…' : videoTrack ? 'Parar vídeo' : 'Iniciar vídeo'}</button></div>{videoTrack && <VideoTile track={videoTrack}/>}</section>}
+      {!isStation && remoteVideo && <section className="card wide"><p className="eyebrow">PROGRAMA</p><h2>Retorno de vídeo</h2><Monitor track={remoteVideo} connected={connected}/></section>}
       {isStation ? <section className="card wide"><p className="eyebrow">ESTAÇÃO OBS</p><h2>Enviar áudio para o PWO</h2><p className="muted">No OBS: monitoramento em <b>CABLE Input</b>. Aqui: entrada <b>CABLE Output</b>. O cabo virtual deve estar instalado nesta máquina.</p><div className="input-row"><button className="secondary" disabled={deviceBusy || !!programTrack || programBusy} onClick={loadInputs}>{deviceBusy ? 'Buscando…' : 'Buscar entradas'}</button><label>Entrada do programa<select value={programInput} onChange={e => setProgramInput(e.target.value)} disabled={!!programTrack || programBusy}><option value="">Selecione a entrada</option>{inputs.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Entrada ${i + 1}`}</option>)}</select></label><button className={programTrack ? 'danger' : 'primary'} disabled={!connected || programBusy || (!programTrack && !programInput)} onClick={toggleProgram}>{programBusy ? 'Aguarde…' : programTrack ? 'Parar retorno' : 'Iniciar retorno'}</button></div><SignalMeter track={programTrack} label="Sinal capturado nesta máquina"/><p className="hint">{programTrack ? 'Faixa enviada. O medidor deve se mover quando houver som no OBS. O Diretor escolhe os destinatários.' : 'Busque a entrada e inicie o retorno. Nenhum áudio é capturado automaticamente.'}</p><details><summary>Como configurar e conferir</summary><ol><li>No OBS, selecione CABLE Input como dispositivo de monitoramento.</li><li>Nas fontes desejadas, selecione Monitorar e enviar para a saída.</li><li>Aqui, selecione CABLE Output e inicie o retorno.</li><li>Se o medidor ficar parado com som no OBS, revise a entrada e o monitoramento.</li><li>Se o medidor mover, confira os destinatários no Diretor e o botão Ativar áudio nos celulares.</li></ol><p>O som do PWO não deve entrar na captura de áudio do OBS. Mix-minus ainda precisa ser configurado na mixagem, caso o entrevistador ouça a própria voz com atraso.</p></details></section>
       : <><section className="card"><p className="eyebrow">SEU MICROFONE</p><h2>{isInterviewer ? canSpeak ? 'Fala autorizada' : 'Somente escuta' : 'Comunicação da equipe'}</h2><SignalMeter track={micOn ? micTrack : null} label="Seu microfone"/><div className="input-row"><button className="secondary small" disabled={deviceBusy || micOn || actionBusy} onClick={loadInputs}>Buscar microfones</button><label>Entrada<select value={micInput} onChange={e => setMicInput(e.target.value)} disabled={micOn || actionBusy}><option value="">Padrão do aparelho</option>{inputs.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Entrada ${i + 1}`}</option>)}</select></label></div><p className="hint">{isInterviewer ? 'A autorização permite responder à equipe. Ela não coloca sua voz na transmissão.' : 'Use seu microfone. O cabo virtual fica na máquina do OBS.'}</p></section>
       <section className="card"><p className="eyebrow">O QUE VOCÊ ESCUTA</p><h2>Áudio recebido</h2><Volume label="Voz da equipe" value={voiceVolume} onChange={v => volume('voice', v)}/><Volume label="Retorno do programa" value={programVolume} onChange={v => volume('program', v)}/><SignalMeter track={receivedProgram} label="Retorno recebido neste aparelho"/><p className="hint">{programStatus}{receivedProgram ? ' · faixa recebida aqui' : state.audioReturnRouting.includes(session.role) ? ' · aguardando faixa neste aparelho' : ' · retorno não selecionado para você'}</p><p className="hint">O medidor confirma sinal recebido; confira também o volume do aparelho e seus fones.</p></section></>}
@@ -346,5 +394,6 @@ function App() {
     </div><footer>PWO Intercom · Ensaios em 30/11 e 02/12/2026 · Um aparelho por perfil</footer></main>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
+
 
 
