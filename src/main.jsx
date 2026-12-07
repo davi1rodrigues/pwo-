@@ -50,10 +50,17 @@ function Monitor({ track, connected }) {
     hideTimerRef.current = setTimeout(() => setControlsVisible(false), 3200);
   }
   async function enterMonitor() {
-    const fullscreenRequest = stageRef.current?.requestFullscreen?.();
     setOpen(true); setControlsVisible(true); showControls();
-    try { await fullscreenRequest; } catch {}
     try { await screen.orientation?.lock?.('landscape'); } catch {}
+  }
+  async function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      try { await document.exitFullscreen(); } catch {}
+      return;
+    }
+    // Keep the video stage open as a viewport-filling fallback on Safari for
+    // iPhone/iPad, where requestFullscreen on arbitrary elements is absent.
+    try { await stageRef.current?.requestFullscreen?.(); } catch {}
   }
   async function closeMonitor() {
     if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch {} }
@@ -67,7 +74,7 @@ function Monitor({ track, connected }) {
       <video className="monitor-video" ref={videoRef} autoPlay playsInline muted controls={false}/>
       <div className={`monitor-controls${controlsVisible ? '' : ' controls-hidden'}`}>
         <span><i className={`dot ${connected ? 'online' : ''}`}/> {connected ? 'Retorno ao vivo' : 'Reconectando…'}</span>
-        <button className="quiet" onClick={async () => { if (!document.fullscreenElement) { try { await stageRef.current?.requestFullscreen?.(); } catch {} } else { try { await document.exitFullscreen(); } catch {} } }}> {fullscreen ? 'Sair da tela cheia' : 'Tela cheia'} </button>
+        <button className="quiet" onClick={toggleFullscreen}>{fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}</button>
         <button className="secondary" onClick={closeMonitor}>Fechar monitor</button>
       </div>
     </div>
